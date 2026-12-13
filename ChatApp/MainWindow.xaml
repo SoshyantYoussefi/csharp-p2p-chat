@@ -10,15 +10,7 @@
 
 
     <Grid>
-
-        <Button Content="Börja lyssna"
-        Command="{Binding StartListeningCommand}"
-        HorizontalAlignment="Left"
-        Padding="12,4" />
-
-        <TextBlock Text="{Binding Status}"
-           Margin="0,8,0,0"
-           TextWrapping="Wrap" />
+        <!-- StackPanel lägger fälten, knappraden och statusen under varandra. -->
 
         <StackPanel Margin=" 24">
             <TextBlock Text=" Namn"/>
@@ -36,6 +28,27 @@
             <TextBlock Text=" Andra persons port"/>
             <TextBox Text="{Binding RemotePort, UpdateSourceTrigger=PropertyChanged}"
                      Margin="0,4,0,12" />
+            <!-- WrapPanel lägger knapparna bredvid varandra och låter dem gå över på nästa rad om fönstret blir smalt. -->
+            <WrapPanel>
+                <Button Content="Börja lyssna"
+                    Command="{Binding StartListeningCommand}"
+                    Margin="0,0,8,0" />
+                <Button Content="Bjud in"
+                    Command="{Binding InviteCommand}"
+                    Margin="0,0,8,0" />
+                <Button Content="Acceptera"
+                    Command="{Binding AcceptCommand}"
+                    Margin="0,0,8,0" />
+                <Button Content="Neka"
+                    Command="{Binding RejectCommand}"
+                    Margin="0,0,8,0" />
+                <Button Content="Koppla från"
+                    Command="{Binding DisconnectCommand}" />
+            </WrapPanel>
+
+            <TextBlock Text="{Binding Status}"
+                   Margin="0,8,0,0"
+                   TextWrapping="Wrap" />
         </StackPanel>
     </Grid>
 </Window>
