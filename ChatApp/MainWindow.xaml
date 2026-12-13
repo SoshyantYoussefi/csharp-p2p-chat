@@ -7,8 +7,22 @@
         mc:Ignorable="d"
         Title="MainWindow" Height="450" Width="800">
     <Grid>
-        <TextBlock Text=" Soshyant">
-            <TextBox Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}" />
+        <StackPanel Margin=" 24">
+            <TextBlock Text=" Namn"/>
+            <TextBox Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}"
+                     Margin="0,4,0,12" />
 
+            <TextBlock Text=" Lyssningsport"/>
+            <TextBox Text="{Binding ListenPort, UpdateSourceTrigger=PropertyChanged}"
+                     Margin="0,4,0,12" />
+
+            <TextBlock Text=" Andra persons adress"/>
+            <TextBox Text="{Binding RemoteAddress, UpdateSourceTrigger=PropertyChanged}"
+                     Margin="0,4,0,12" />
+
+            <TextBlock Text=" Andra persons port"/>
+            <TextBox Text="{Binding RemotePort, UpdateSourceTrigger=PropertyChanged}"
+                     Margin="0,4,0,12" />
+        </StackPanel>
     </Grid>
 </Window>
