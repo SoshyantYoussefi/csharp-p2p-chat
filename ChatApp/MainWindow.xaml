@@ -7,6 +7,11 @@
         mc:Ignorable="d"
         Title="MainWindow" Height="450" Width="800">
     <Grid>
+
+        <TextBlock Text="{Binding Status}"
+           Margin="0,8,0,0"
+           TextWrapping="Wrap" />
+        
         <StackPanel Margin=" 24">
             <TextBlock Text=" Namn"/>
             <TextBox Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}"
