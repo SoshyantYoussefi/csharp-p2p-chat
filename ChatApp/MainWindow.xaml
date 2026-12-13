@@ -6,12 +6,20 @@
         xmlns:local="clr-namespace:ChatApp"
         mc:Ignorable="d"
         Title="MainWindow" Height="450" Width="800">
+
+
+
     <Grid>
+
+        <Button Content="Börja lyssna"
+        Command="{Binding StartListeningCommand}"
+        HorizontalAlignment="Left"
+        Padding="12,4" />
 
         <TextBlock Text="{Binding Status}"
            Margin="0,8,0,0"
            TextWrapping="Wrap" />
-        
+
         <StackPanel Margin=" 24">
             <TextBlock Text=" Namn"/>
             <TextBox Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}"
