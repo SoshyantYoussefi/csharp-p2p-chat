@@ -1,18 +1,22 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.ComponentModel;
+﻿using ChatApp.Model;
 using ChatApp.ViewModel.Commands;
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
-using ChatApp.Model;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace ChatApp.ViewModel
 {
     public sealed class MainViewModel: INotifyPropertyChanged
     {
+
+
     
         private static bool TryParsePort(string text, out int port)
         { //16 bitar för TCP =>2^16=65535
@@ -36,7 +40,6 @@ namespace ChatApp.ViewModel
 
                 _status = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Status)));
-
             } 
 
         }
@@ -72,7 +75,25 @@ namespace ChatApp.ViewModel
             {
                 Status = $"Väntar på TCP-connection på port {port}…";
                 using TcpClient peer = await P2pConnection.ListenOnceAsync(port);
-                Status = $"TCP-client anslöt på port {port}.";
+
+                using var reader = new StreamReader(peer.GetStream());
+                string? line = await reader.ReadLineAsync();
+
+                if (line is null)
+                {
+                    Status = "Motparten kopplade bort innan invite kom.";
+                    return;
+                }
+
+                Message? invitation = JsonSerializer.Deserialize<Message>(line);
+
+                if (invitation?.Type != "invite" || string.IsNullOrWhiteSpace(invitation.Name))
+                {
+                    Status = "Ogiltigt.";
+                    return;
+                }
+
+                Status = $"{invitation.Name} vill chatta med dig.";
             }
             catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
             {
@@ -82,12 +103,31 @@ namespace ChatApp.ViewModel
             {
                 Status = $"Gick inte att lyssna på port {port}.";
             }
+            catch (JsonException)
+            {
+                Status = "Inbjudan gick inte att läsa som JSON.";
+            }
+            catch (IOException)
+            {
+                Status = "Anslutningen bröts när inbjudan skulle läsas.";
+            }
+            //Vi kollar först att en rad kom fram, sedan att den är giltig JSON och sen att den innehåller rätt typ och ett namn.
+
         }
 
 
         /// Validerar motpartens IP-adress och port, försöker ansluta via TCP och visar resultatet i statusraden.
         private async Task InviteAsync()
         {
+
+            string name = UserName.Trim();
+
+            if (name.Length == 0)
+            {
+                Status = "Ange ditt namn innan du bjuder in.";
+                return;
+            }
+
             if (!IPAddress.TryParse(RemoteAddress.Trim(), out IPAddress? address))
             {
                 Status = "Ange en giltig IP-adress för motparten.";
@@ -103,12 +143,23 @@ namespace ChatApp.ViewModel
             try
             {
                 Status = $"Ansluter till {address} på port {port}…";
-                using TcpClient peer = await PeerConnection.ConnectAsync(address, port);
-                Status = $"TCP-anslutningen till {address} på port {port} lyckades.";
+                using TcpClient peer = await P2pConnection.ConnectAsync(address, port);
+                using var writer = new StreamWriter(peer.GetStream()) { AutoFlush = true };
+                //AutoFlush gör att raden skickas vidare från skrivarens buffert direkt. 
+
+                var invitation = new Message("invite", name);
+                await writer.WriteLineAsync(JsonSerializer.Serialize(invitation));
+
+                Status = $"Inbjudan skickades till {address} på port {port}.";
             }
             catch (SocketException)
             {
                 Status = $"Det gick inte att ansluta till {address} på port {port}.";
+            }
+
+            catch (IOException)
+            {
+                Status = "Anslutningen bröts när inbjudan skulle skickas.";
             }
         }
     }
