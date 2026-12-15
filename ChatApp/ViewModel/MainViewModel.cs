@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Collections.ObjectModel;
 
 namespace ChatApp.ViewModel
 
@@ -44,8 +45,14 @@ namespace ChatApp.ViewModel
 
         }
 
-        public AsyncCommand StartListeningCommand { get; }
+        // WPF får besked när en chattrad läggs till eller tas bort.
+        public ObservableCollection<ChatScreen> Messages { get; } = new();
 
+        // _disconnect finns från det att anslutningen är accepterad
+        // tills MonitorConnectionAsync avslutar den.
+        public bool IsChatOpen => _disconnect is not null;
+
+        public AsyncCommand StartListeningCommand { get; }
         public AsyncCommand InviteCommand { get; }
         public AsyncCommand AcceptCommand { get; }
         public AsyncCommand RejectCommand { get; }
@@ -137,6 +144,54 @@ namespace ChatApp.ViewModel
         {
             // Samma format för inbjudan, svar och frånkoppling. Ett JSON-objekt per rad.
             return writer.WriteLineAsync(JsonSerializer.Serialize(message));
+        }
+
+        private async Task MonitorConnectionAsync( 
+                                                   
+    StreamReader reader, StreamWriter writer, string peerName)
+        {
+            // Varje anslutning får en egen signal för lokal frånkoppling.
+            using var disconnect = new CancellationTokenSource();
+            _disconnect = disconnect;
+
+            Messages.Clear(); // Varje ny anslutning börjar med en tom konversation.
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChatOpen)));
+
+            Status = $"Ansluten till {peerName}.";
+            RefreshCommands();
+
+            try
+            {
+                // Metoden håller anslutningen öppen medan vi väntar på motparten.
+                string? line = await reader.ReadLineAsync(disconnect.Token);
+
+                if (line is null)
+                {
+                    // Strömmen stängdes innan vi fick ett frånkopplingsmeddelande.
+                    Status = $"Anslutningen till {peerName} bröts.";
+                    return;
+                }
+
+                Message? message = JsonSerializer.Deserialize<Message>(line);
+                Status = message?.Type == "disconnect"
+                    ? $"{peerName} kopplade från."
+                    : $"Oväntat meddelande från {peerName}. Anslutningen stängs.";
+            }
+            catch (OperationCanceledException) when (disconnect.IsCancellationRequested)
+            {
+                // Vårt eget knapptryck avbröt läsningen. Säg till motparten innan vi stänger. Vid klick på Koppla från skickar vi "disconnect" så att motparten
+                                                            //kan visa vem som kopplade från. Annars visar ett strömslut att anslutningen bröts.
+                await SendAsync(writer, new Message("disconnect", null));
+                Status = "Du kopplade från.";
+            }
+            finally
+            {
+                // När anslutningen är slut ska knappen bli grå igen.
+                _disconnect = null;
+                // När anslutningen avslutas läser WPF om IsChatOpen och döljer ytan.
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChatOpen)));
+                RefreshCommands();
+            }
         }
 
 
@@ -267,26 +322,57 @@ namespace ChatApp.ViewModel
             {
                 Status = $"Ansluter till {address} på port {port}…";
                 using TcpClient peer = await P2pConnection.ConnectAsync(address, port);
-                using var writer = new StreamWriter(peer.GetStream()) { AutoFlush = true };
-                //AutoFlush gör att raden skickas vidare från skrivarens buffert direkt. 
 
-                var invitation = new Message("invite", name);
-                await writer.WriteLineAsync(JsonSerializer.Serialize(invitation));
+                NetworkStream stream = peer.GetStream();
+                using var reader = new StreamReader(stream, leaveOpen: true);
+                using var writer = new StreamWriter(stream, leaveOpen: true) { AutoFlush = true };
 
-                Status = $"Inbjudan skickades till {address} på port {port}.";
+                await SendAsync(writer, new Message("invite", name));
+                Status = "Skickad invite. Väntar svar";
+
+                // Vi väntar på svaret över samma TCP-anslutning som vi skickade inbjudan på.
+                string? line = await reader.ReadLineAsync();
+
+                if (line is null)
+                {
+                    Status = "Andra personen kopplade från innan svar kom.";
+                    return;
+                }
+
+                Message? reply = JsonSerializer.Deserialize<Message>(line);
+
+                if (reply?.Type == "reject")
+                {
+                    Status = "Andra person rejectade inbjudan.";
+                    return;
+                }
+
+                // För att gå vidare behöver vi både ett accepterat svar och motpartens namn.
+                if (reply?.Type != "accept" || string.IsNullOrWhiteSpace(reply.Name))
+                {
+                    Status = "Motparten skickade ett ogiltigt svar.";
+                    return;
+                }
+
+                await MonitorConnectionAsync(reader, writer, reply.Name);
             }
             catch (SocketException)
             {
+                // TCP-anslutningen kunde inte upprättas.
                 Status = $"Det gick inte att ansluta till {address} på port {port}.";
             }
-
+            catch (JsonException)
+            {
+                // Motpartens meddelande gick inte att tolka.
+                Status = "Meddelandet gick inte att läsa som JSON.";
+            }
             catch (IOException)
             {
-                Status = "Anslutningen bröts när inbjudan skulle skickas.";
+                // Ett fel uppstod när vi läste eller skrev på anslutningen.
+                Status = "Anslutningen bröts.";
             }
-        }
-    }
-
-}
+        } 
+    } 
+} 
 
 
