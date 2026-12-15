@@ -9,14 +9,14 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ChatApp.ViewModel
+
 {
     public sealed class MainViewModel: INotifyPropertyChanged
     {
-
-
     
         private static bool TryParsePort(string text, out int port)
         { //16 bitar för TCP =>2^16=65535
@@ -51,20 +51,108 @@ namespace ChatApp.ViewModel
         public AsyncCommand RejectCommand { get; }
         public AsyncCommand DisconnectCommand { get; }
 
-        public MainViewModel()
-        {
-            StartListeningCommand = new AsyncCommand(StartListeningAsync);
+        // En instans hanterar en nätverksoperation åt gången.
+        private bool _isBusy;
 
-            InviteCommand = new AsyncCommand(InviteAsync);
-            AcceptCommand = new AsyncCommand(() => Task.CompletedTask, () => false);
-            RejectCommand = new AsyncCommand(() => Task.CompletedTask, () => false);
-            DisconnectCommand = new AsyncCommand(() => Task.CompletedTask, () => false); 
+        // Nätverksmetoden väntar på att Acceptera eller Neka fyller i svaret.
+        private TaskCompletionSource<bool>? _invitationDecision;
+
+        // Koppla från använder den här för att avbryta väntan på nästa rad.
+        private CancellationTokenSource? _disconnect;
+
+        public MainViewModel() //Konstruktorn
+                               //() tar emot några argument (lambda).
+        {
+            StartListeningCommand = new AsyncCommand(
+                () => RunConnectionAsync(StartListeningAsync), () => !_isBusy); //första argumentet säger vad som ska köras. 
+            //Vid klick körs RunConnectionAsync, som sätter _isBusy = true, väntar på StartListeningAsync och återställer _isBusy i finally när arbetet är klart
+
+            InviteCommand = new AsyncCommand(
+                () => RunConnectionAsync(InviteAsync), () => !_isBusy);
+
+            // isBusy raden fungerar så att när nån frågar om knappen får användas, returnera true om vi inte är upptagna
+
+            // Knapparna är aktiva bara medan det finns ett obesvarat val.
+            AcceptCommand = new AsyncCommand(
+                () => AnswerInvitationAsync(true), 
+                () => _invitationDecision?.Task.IsCompleted == false);
+
+            RejectCommand = new AsyncCommand(   
+                () => AnswerInvitationAsync(false),
+                () => _invitationDecision?.Task.IsCompleted == false);
+
+            DisconnectCommand = new AsyncCommand(
+                DisconnectAsync,
+                () => _disconnect is { IsCancellationRequested: false }); // Knappen Koppla från får användas om _disconnect finns och ingen frånkoppling har begärts ännu.
+        }                           //CancellationTokenSource inbyggd .NET
+
+
+        private void RefreshCommands()
+        {
+            // WPF frågar varje kommando om dess knapp ska vara klickbar.
+            StartListeningCommand.RaiseCanExecuteChanged();
+            InviteCommand.RaiseCanExecuteChanged();
+            AcceptCommand.RaiseCanExecuteChanged();
+            RejectCommand.RaiseCanExecuteChanged();
+            DisconnectCommand.RaiseCanExecuteChanged();
+        }
+
+        private async Task RunConnectionAsync(Func<Task> action)
+        {
+            _isBusy = true;
+            RefreshCommands();
+
+            try
+            {
+                await action();
+            }
+            finally
+            {
+                // Efter svar, frånkoppling eller fel kan användaren försöka igen.
+                _isBusy = false;
+                RefreshCommands();
+            }
+        }
+
+
+        private Task AnswerInvitationAsync(bool accepted)
+        {
+            // TrySetResult väcker metoden som väntar på valet.
+            // true betyder acceptera. false betyder neka.
+            _invitationDecision?.TrySetResult(accepted);
+            RefreshCommands();
+            return Task.CompletedTask;
+        }
+
+        private Task DisconnectAsync()
+        {
+            // Knappen signalerar att vi vill avsluta.
+            // Metoden som äger anslutningen skickar sedan frånkopplingsmeddelandet.
+            _disconnect?.Cancel();
+            RefreshCommands();
+            return Task.CompletedTask;
+        }
+
+        private static Task SendAsync(StreamWriter writer, Message message)
+        {
+            // Samma format för inbjudan, svar och frånkoppling. Ett JSON-objekt per rad.
+            return writer.WriteLineAsync(JsonSerializer.Serialize(message));
         }
 
 
         // Validerar lyssningsporten, väntar asynchronous på en TCP-klient och visar resultatet i statusraden.
         private async Task StartListeningAsync()
         {
+
+            // Spara och kontrollera namnet
+            string ownName = UserName.Trim();
+
+            if (ownName.Length == 0)
+            {
+                Status = "Ange ditt namn innan du börjar lyssna.";
+                return;
+            }
+
             if (!TryParsePort(ListenPort, out int port))
             {
                 Status = "Ange lyssningsport mellan 1 och 65535.";
@@ -76,7 +164,11 @@ namespace ChatApp.ViewModel
                 Status = $"Väntar på TCP-connection på port {port}…";
                 using TcpClient peer = await P2pConnection.ListenOnceAsync(port);
 
-                using var reader = new StreamReader(peer.GetStream());
+                // TCP-stream både läsa och skriva.
+                NetworkStream stream = peer.GetStream();
+                using var reader = new StreamReader(stream, leaveOpen: true);
+                using var writer = new StreamWriter(stream, leaveOpen: true) { AutoFlush = true };
+
                 string? line = await reader.ReadLineAsync();
 
                 if (line is null)
@@ -93,7 +185,39 @@ namespace ChatApp.ViewModel
                     return;
                 }
 
+                // Skapa ett väntande svar innan knapparna aktiveras.
+                var decision = new TaskCompletionSource<bool>( // Vänta på användarens val. Vid acceptans skickar vi tillbaka vårt namn.
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+
+                _invitationDecision = decision;
                 Status = $"{invitation.Name} vill chatta med dig.";
+                RefreshCommands();
+
+                bool accepted;
+                try
+                {
+                    // nätverksmetoden väntar. WPF fortsätter ta tryck.
+                    accepted = await decision.Task;
+                }
+                finally
+                {
+                    // Ta bort option att svara igen när man valt.
+                    _invitationDecision = null;
+                    RefreshCommands();
+                }
+
+                if (!accepted)
+                {
+                    // Skicka status innan metoden lämnas och stänger TCP-connectionen.
+                    await SendAsync(writer, new Message("reject", null));
+                    Status = "Du nekade inbjudan.";
+                    return;
+                }
+
+                // Skicka mottagarens namn
+                await SendAsync(writer, new Message("accept", ownName));
+                await MonitorConnectionAsync(reader, writer, invitation.Name);
+
             }
             catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
             {
@@ -114,7 +238,6 @@ namespace ChatApp.ViewModel
             //Vi kollar först att en rad kom fram, sedan att den är giltig JSON och sen att den innehåller rätt typ och ett namn.
 
         }
-
 
         /// Validerar motpartens IP-adress och port, försöker ansluta via TCP och visar resultatet i statusraden.
         private async Task InviteAsync()

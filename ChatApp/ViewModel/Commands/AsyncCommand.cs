@@ -4,7 +4,7 @@ using System.Windows.Input;
 
 namespace ChatApp.ViewModel.Commands
 {
-    public sealed class AsyncCommand : ICommand
+    public sealed class AsyncCommand : ICommand //ICommand enligt kurskrav
     {
         private readonly Func<Task> _execute;
         private readonly Func<bool>? _canExecute;
