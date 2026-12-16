@@ -28,6 +28,36 @@ namespace ChatApp.ViewModel
         public string RemoteAddress{ get; set; } = "127.0.0.1";
         public string RemotePort { get; set; } = "5000";
 
+                // Chattmeddelanden och frånkoppling delar samma skrivare.
+        // En skrivning får pågå åt gången.
+        private readonly SemaphoreSlim _sendGate = new(1, 1);
+
+        private StreamWriter? _chatWriter;
+        private string _localChatName = "";
+        private string _draftMessage = "";
+
+        public AsyncCommand SendMessageCommand { get; }
+
+        public string DraftMessage
+        {
+            get => _draftMessage;
+            set
+            {
+                if (_draftMessage == value)
+                {
+                    return;
+                }
+
+                _draftMessage = value;
+
+                // WPF läser om textfältet när vi exempelvis tömmer det efter sändning.
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DraftMessage)));
+
+                // Knappen omprövas direkt när användaren skriver eller raderar text.
+                SendMessageCommand.RaiseCanExecuteChanged();
+            }
+        }
+
         private string _status = "Redo";
         
             public event PropertyChangedEventHandler? PropertyChanged;
@@ -91,7 +121,10 @@ namespace ChatApp.ViewModel
             DisconnectCommand = new AsyncCommand(
                 DisconnectAsync,
                 () => _disconnect is { IsCancellationRequested: false }); // Knappen Koppla från får användas om _disconnect finns och ingen frånkoppling har begärts ännu.
-        }                           //CancellationTokenSource inbyggd .NET
+
+            SendMessageCommand = new AsyncCommand(SendChatMessageAsync, CanSendMessage);
+        }      
+                             //CancellationTokenSource inbyggd .NET
 
 
         private void RefreshCommands()
@@ -102,6 +135,7 @@ namespace ChatApp.ViewModel
             AcceptCommand.RaiseCanExecuteChanged();
             RejectCommand.RaiseCanExecuteChanged();
             DisconnectCommand.RaiseCanExecuteChanged();
+            SendMessageCommand.RaiseCanExecuteChanged();
         }
 
         private async Task RunConnectionAsync(Func<Task> action)
@@ -140,19 +174,33 @@ namespace ChatApp.ViewModel
             return Task.CompletedTask;
         }
 
-        private static Task SendAsync(StreamWriter writer, Message message)
+        private Task SendAsync(StreamWriter writer, Message message)
         {
-            // Samma format för inbjudan, svar och frånkoppling. Ett JSON-objekt per rad.
-            return writer.WriteLineAsync(JsonSerializer.Serialize(message));
+            // Vänta asynkront om en annan JSON-rad håller på att skrivas.
+            await _sendGate.WaitAsync();
+
+            try
+            {
+                await writer.WriteLineAsync(JsonSerializer.Serialize(message));
+            }
+            finally
+            {
+                _sendGate.Release();
+            }
         }
 
         private async Task MonitorConnectionAsync( 
                                                    
-    StreamReader reader, StreamWriter writer, string peerName)
+    StreamReader reader, StreamWriter writer, string peerName, string localName)
         {
             // Varje anslutning får en egen signal för lokal frånkoppling.
             using var disconnect = new CancellationTokenSource();
             _disconnect = disconnect;
+
+            // Skicka använder skrivaren och namnet för den här anslutningen.
+            _chatWriter = writer;
+            _localChatName = localName;
+            DraftMessage = "";
 
             Messages.Clear(); // Varje ny anslutning börjar med en tom konversation.
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChatOpen)));
@@ -162,20 +210,31 @@ namespace ChatApp.ViewModel
 
             try
             {
-                // Metoden håller anslutningen öppen medan vi väntar på motparten.
+                // En läsning åt gången. Efter en chattrad väntar vi på nästa.
                 string? line = await reader.ReadLineAsync(disconnect.Token);
 
                 if (line is null)
                 {
-                    // Strömmen stängdes innan vi fick ett frånkopplingsmeddelande.
                     Status = $"Anslutningen till {peerName} bröts.";
                     return;
                 }
 
                 Message? message = JsonSerializer.Deserialize<Message>(line);
-                Status = message?.Type == "disconnect"
-                    ? $"{peerName} kopplade från."
-                    : $"Oväntat meddelande från {peerName}. Anslutningen stängs.";
+
+                if (message?.Type == "disconnect")
+                {
+                    Status = $"{peerName} kopplade från.";
+                    return;
+                }
+
+                if (message?.Type != "chat" || string.IsNullOrWhiteSpace(message.Text))
+                {
+                    Status = $"Oväntat meddelande från {peerName}. Anslutningen stängs.";
+                    return;
+                }
+
+                // Vi fick namnet från motparten redan när inbjudan accepterades.
+                Messages.Add(new ChatScreen(peerName, message.Text));
             }
             catch (OperationCanceledException) when (disconnect.IsCancellationRequested)
             {
@@ -186,13 +245,16 @@ namespace ChatApp.ViewModel
             }
             finally
             {
-                // När anslutningen är slut ska knappen bli grå igen.
+                // Stäng för nya skickförsök och dölj konversationsytan.
+                _chatWriter = null;
                 _disconnect = null;
-                // När anslutningen avslutas läser WPF om IsChatOpen och döljer ytan.
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChatOpen)));
                 RefreshCommands();
+
+                // Låt en pågående skrivning bli klar innan anroparen stänger strömmen.
+                await _sendGate.WaitAsync();
+                _sendGate.Release();
             }
-        }
 
 
         // Validerar lyssningsporten, väntar asynchronous på en TCP-klient och visar resultatet i statusraden.
@@ -271,7 +333,7 @@ namespace ChatApp.ViewModel
 
                 // Skicka mottagarens namn
                 await SendAsync(writer, new Message("accept", ownName));
-                await MonitorConnectionAsync(reader, writer, invitation.Name);
+                await MonitorConnectionAsync(reader, writer, invitation.Name, ownName);
 
             }
             catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
@@ -354,7 +416,7 @@ namespace ChatApp.ViewModel
                     return;
                 }
 
-                await MonitorConnectionAsync(reader, writer, reply.Name);
+                await MonitorConnectionAsync(reader, writer, reply.Name, name);
             }
             catch (SocketException)
             {
@@ -372,6 +434,51 @@ namespace ChatApp.ViewModel
                 Status = "Anslutningen bröts.";
             }
         } 
+
+
+        private bool CanSendMessage()
+        {
+            return _chatWriter is not null &&
+                _disconnect is { IsCancellationRequested: false } &&
+                !string.IsNullOrWhiteSpace(DraftMessage);
+        }
+}
+
+private async Task SendChatMessageAsync()
+        {
+            StreamWriter? writer = _chatWriter;
+            if (writer is null || !CanSendMessage())
+            {
+                return;
+            }
+
+            // Spara den aktuella texten. Användaren kan fortsätta skriva under tiden.
+            string draft = DraftMessage;
+            string text = draft.Trim();
+
+            try
+            {
+                await SendAsync(writer, new Message("chat", Name: null, Text: text));
+
+                // Anslutningen kan ha stängts medan skrivningen pågick.
+                if (_chatWriter != writer)
+                {
+                    return;
+                }
+
+                Messages.Add(new ChatScreen(_localChatName, text));
+
+                // Töm bara fältet om användaren fortfarande har kvar samma utkast.
+                if (DraftMessage == draft)
+                {
+                    DraftMessage = "";
+                }
+            }
+            catch (IOException)
+            {
+                Status = "Meddelandet kunde inte skickas.";
+            }
+        }
     } 
 } 
 
