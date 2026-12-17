@@ -174,7 +174,7 @@ namespace ChatApp.ViewModel
             return Task.CompletedTask;
         }
 
-        private Task SendAsync(StreamWriter writer, Message message)
+        private async Task SendAsync(StreamWriter writer, Message message)
         {
             // Vänta asynkront om en annan JSON-rad håller på att skrivas.
             await _sendGate.WaitAsync();
@@ -210,31 +210,34 @@ namespace ChatApp.ViewModel
 
             try
             {
-                // En läsning åt gången. Efter en chattrad väntar vi på nästa.
-                string? line = await reader.ReadLineAsync(disconnect.Token);
-
-                if (line is null)
+                while (true)
                 {
-                    Status = $"Anslutningen till {peerName} bröts.";
-                    return;
+                    // En läsning åt gången. Efter en chattrad väntar vi på nästa.
+                    string? line = await reader.ReadLineAsync(disconnect.Token);
+
+                    if (line is null)
+                    {
+                        Status = $"Anslutningen till {peerName} bröts.";
+                        return;
+                    }
+
+                    Message? message = JsonSerializer.Deserialize<Message>(line);
+
+                    if (message?.Type == "disconnect")
+                    {
+                        Status = $"{peerName} kopplade från.";
+                        return;
+                    }
+
+                    if (message?.Type != "chat" || string.IsNullOrWhiteSpace(message.Text))
+                    {
+                        Status = $"Oväntat meddelande från {peerName}. Anslutningen stängs.";
+                        return;
+                    }
+
+                    // Vi fick namnet från motparten redan när inbjudan accepterades.
+                    Messages.Add(new ChatScreen(peerName, message.Text));
                 }
-
-                Message? message = JsonSerializer.Deserialize<Message>(line);
-
-                if (message?.Type == "disconnect")
-                {
-                    Status = $"{peerName} kopplade från.";
-                    return;
-                }
-
-                if (message?.Type != "chat" || string.IsNullOrWhiteSpace(message.Text))
-                {
-                    Status = $"Oväntat meddelande från {peerName}. Anslutningen stängs.";
-                    return;
-                }
-
-                // Vi fick namnet från motparten redan när inbjudan accepterades.
-                Messages.Add(new ChatScreen(peerName, message.Text));
             }
             catch (OperationCanceledException) when (disconnect.IsCancellationRequested)
             {
@@ -255,6 +258,7 @@ namespace ChatApp.ViewModel
                 await _sendGate.WaitAsync();
                 _sendGate.Release();
             }
+        }
 
 
         // Validerar lyssningsporten, väntar asynchronous på en TCP-klient och visar resultatet i statusraden.
@@ -442,9 +446,8 @@ namespace ChatApp.ViewModel
                 _disconnect is { IsCancellationRequested: false } &&
                 !string.IsNullOrWhiteSpace(DraftMessage);
         }
-}
 
-private async Task SendChatMessageAsync()
+        private async Task SendChatMessageAsync()
         {
             StreamWriter? writer = _chatWriter;
             if (writer is null || !CanSendMessage())

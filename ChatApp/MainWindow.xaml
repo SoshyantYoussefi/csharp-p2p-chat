@@ -12,19 +12,15 @@
         <BooleanToVisibilityConverter x:Key="ChatVisibility" />
     </Window.Resources>
 
-    <Grid>
+    <Grid Margin="24">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="2*" />
+            <ColumnDefinition Width="3*" />
+        </Grid.ColumnDefinitions>
 
-        <Grid.RowDefinitions>
-            <!-- Formuläret och knapparna formattering -->
-            <RowDefinition Height="Auto" />
-
-            <!-- Konversationen får resten av fönstrets höjd. -->
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-        
         <!-- StackPanel lägger fälten, knappraden och statusen under varandra. -->
 
-        <StackPanel Margin=" 24">
+        <StackPanel Grid.Column="0" Margin="0,0,24,0">
             <TextBlock Text=" Namn"/>
             <TextBox Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}"
                      Margin="0,4,0,12" />
@@ -65,41 +61,39 @@
 
 
 
-        <Border Grid.Row="1"
-        Margin="24,12,24,16"
-        Padding="8"
-        BorderBrush="LightGray"
-        BorderThickness="1"
-        Visibility="{Binding IsChatOpen, Converter={StaticResource ChatVisibility}}">
+        <Border Grid.Column="1"
+                Padding="8"
+                BorderBrush="LightGray"
+                BorderThickness="1"
+                Visibility="{Binding IsChatOpen, Converter={StaticResource ChatVisibility}}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                    <!-- Meddelandelistan tar den lediga höjden och kan rulla. -->
-            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
 
-                <!-- ItemsControl skapar en visuell rad för varje post i Messages. -->
-                <ItemsControl ItemsSource="{Binding Messages}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <!-- En Panel som placerar meddelandena under varandra. -->
-                            <StackPanel />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <!-- ItemsControl skapar en visuell rad för varje post i Messages. -->
+                    <ItemsControl ItemsSource="{Binding Messages}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <!-- En Panel som placerar meddelandena under varandra. -->
+                                <StackPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
 
-                    <ItemsControl.ItemTemplate>
-                        <!-- Inuti mallen pekar bindningarna på en enskild ChatEntry. -->
-                        <DataTemplate>
-                            <StackPanel Margin="0,0,0,8">
-                                <TextBlock Text="{Binding Sender}" FontWeight="SemiBold" />
-                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
-            <!-- Knappen ligger till höger. Textfältet fyller resten av raden. -->
+                        <ItemsControl.ItemTemplate>
+                            <!-- Inuti mallen pekar bindningarna på ett meddelande. -->
+                            <DataTemplate>
+                                <StackPanel Margin="0,0,0,8">
+                                    <TextBlock Text="{Binding Sender}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
                 <DockPanel Grid.Row="1" Margin="0,8,0,0">
                     <Button DockPanel.Dock="Right"
                             Content="Skicka"
@@ -107,7 +101,7 @@
                             Margin="8,0,0,0" />
 
                     <TextBox AutomationProperties.Name="Meddelande"
-                            Text="{Binding DraftMessage, UpdateSourceTrigger=PropertyChanged}" />
+                             Text="{Binding DraftMessage, UpdateSourceTrigger=PropertyChanged}" />
                 </DockPanel>
             </Grid>
         </Border>
