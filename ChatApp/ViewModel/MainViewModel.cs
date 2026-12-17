@@ -28,7 +28,17 @@ namespace ChatApp.ViewModel
         public string RemoteAddress{ get; set; } = "127.0.0.1";
         public string RemotePort { get; set; } = "5000";
 
-                // Chattmeddelanden och frånkoppling delar samma skrivare.
+
+
+        // Lokal historik för den användare som är inloggad i Windows.
+        private readonly SaveConversation _saveConversation = new(
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ChatApp",
+                "Conversations"));
+
+
+        // Chattmeddelanden och frånkoppling delar samma skrivare.
         // En skrivning får pågå åt gången.
         private readonly SemaphoreSlim _sendGate = new(1, 1);
 
@@ -193,6 +203,11 @@ namespace ChatApp.ViewModel
                                                    
     StreamReader reader, StreamWriter writer, string peerName, string localName)
         {
+
+            // Metoden börjar när inbjudan har accepterats.
+            DateTimeOffset startedAt = DateTimeOffset.UtcNow;
+
+
             // Varje anslutning får en egen signal för lokal frånkoppling.
             using var disconnect = new CancellationTokenSource();
             _disconnect = disconnect;
@@ -257,6 +272,22 @@ namespace ChatApp.ViewModel
                 // Låt en pågående skrivning bli klar innan anroparen stänger strömmen.
                 await _sendGate.WaitAsync();
                 _sendGate.Release();
+
+                if (Messages.Count > 0)
+                {
+                    // ToArray tar en egen kopia av raderna för just den här konversationen.
+                    var conversation = new Conversation(
+                        Guid.NewGuid(), localName, peerName, startedAt, Messages.ToArray());
+
+                    try
+                    {
+                        await _saveConversation.SaveAsync(conversation);
+                    }
+                    catch (IOException)
+                    {
+                        Status += " Gick ej att spara.";
+                    }
+                }
             }
         }
 
