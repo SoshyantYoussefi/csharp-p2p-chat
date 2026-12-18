@@ -57,6 +57,22 @@
             <TextBlock Text="{Binding Status}"
                    Margin="0,8,0,0"
                    TextWrapping="Wrap" />
+
+            <TextBlock Text="Historik" FontWeight="SemiBold" Margin="0,12,0,4" />
+
+            <!-- Varje post är en sparad konversation. -->
+            <ListBox ItemsSource="{Binding History}" MaxHeight="110">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel>
+                            <TextBlock Text="{Binding OtherName}" />
+                            <TextBlock Text="{Binding StartedAt, StringFormat={}{0:yyyy-MM-dd HH:mm zzz}}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <TextBlock Text="{Binding HistoryStatus}" TextWrapping="Wrap" />
         </StackPanel>
 
 

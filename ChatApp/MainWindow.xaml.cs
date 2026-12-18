@@ -24,7 +24,11 @@ namespace ChatApp
         public MainWindow()
         {
             InitializeComponent();
-            DataContext = new MainViewModel();
+            var viewModel = new MainViewModel();
+            DataContext = viewModel;
+
+            //När fönstret är laddat läser viewmodel historiken
+            Loaded += async (_, _) => await viewModel.LoadHistoryAsync();
         }
     }
 }

@@ -85,7 +85,47 @@ namespace ChatApp.ViewModel
 
         }
 
-        // WPF får besked när en chattrad läggs till eller tas bort.
+        // En post per sparad konversation. Messages innehåller raderna i den aktiva chatten.
+        public ObservableCollection<Conversation> History { get; } = new();
+
+        private string _historyStatus = "";
+
+        public string HistoryStatus
+        {
+            get => _historyStatus;
+            private set
+            {
+                _historyStatus = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HistoryStatus)));
+            }
+        }
+
+        public async Task LoadHistoryAsync()
+        {
+            try
+            {
+                // Plocka ut båda värdena som LoadAsync returnerar.
+                var (conversations, skippedFiles) = await _saveConversation.LoadAsync();
+
+                // Töm den gamla listan när läsningen lyckats så att posterna inte dubbleras.
+                History.Clear();
+
+                foreach (Conversation conversation in conversations.OrderByDescending(c => c.StartedAt))
+                {
+                    History.Add(conversation);
+                }
+
+                HistoryStatus = skippedFiles > 0
+                    ? $"Kunde inte läsa {skippedFiles} historikfil(er)."
+                    : "";
+            }
+            catch (IOException)
+            {
+                HistoryStatus = "Gick inte att läsa.";
+            }
+        }
+
+        // WPF får besked när en chattrad läggs till eller tas bort. ObservableCOllection enligt kurskrav.
         public ObservableCollection<ChatScreen> Messages { get; } = new();
 
         // _disconnect finns från det att anslutningen är accepterad
@@ -282,6 +322,7 @@ namespace ChatApp.ViewModel
                     try
                     {
                         await _saveConversation.SaveAsync(conversation);
+                        await LoadHistoryAsync();
                     }
                     catch (IOException)
                     {
