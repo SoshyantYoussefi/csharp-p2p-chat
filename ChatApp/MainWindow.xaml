@@ -5,11 +5,19 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ChatApp"
         mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
+        Title="MainWindow" Height="600" Width="800">
 
     <Window.Resources>
         <!-- Visar ytan när IsChatOpen är true och döljer den när värdet är false. -->
         <BooleanToVisibilityConverter x:Key="ChatVisibility" />
+
+        <!-- Samma utseende för ett meddelande i livechatten och i historiken. -->
+        <DataTemplate x:Key="ChatMessageTemplate">
+            <StackPanel Margin="0,0,0,8">
+                <TextBlock Text="{Binding Sender}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
     </Window.Resources>
 
     <Grid Margin="24">
@@ -60,8 +68,18 @@
 
             <TextBlock Text="Historik" FontWeight="SemiBold" Margin="0,12,0,4" />
 
-            <!-- Varje post är en sparad konversation. -->
-            <ListBox ItemsSource="{Binding History}" MaxHeight="110">
+
+            <TextBlock Text="Sök" />
+            <TextBox Margin="0,4,0,8"
+                Text="{Binding HistorySearch, UpdateSourceTrigger=PropertyChanged}" />
+
+            <!-- Klick på en rad uppdaterar SelectedConversation i ViewModelen. -->
+            <ListBox ItemsSource="{Binding FilteredHistory}"
+                SelectedItem="{Binding SelectedConversation, Mode=TwoWay}"
+                MaxHeight="180">
+
+                <!-- Varje post är en sparad konversation. -->
+            
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <StackPanel>
@@ -90,23 +108,14 @@
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <!-- ItemsControl skapar en visuell rad för varje post i Messages. -->
-                    <ItemsControl ItemsSource="{Binding Messages}">
+                    <ItemsControl ItemsSource="{Binding Messages}"
+                                  ItemTemplate="{StaticResource ChatMessageTemplate}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <!-- En Panel som placerar meddelandena under varandra. -->
                                 <StackPanel />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
-
-                        <ItemsControl.ItemTemplate>
-                            <!-- Inuti mallen pekar bindningarna på ett meddelande. -->
-                            <DataTemplate>
-                                <StackPanel Margin="0,0,0,8">
-                                    <TextBlock Text="{Binding Sender}" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
 
@@ -119,6 +128,28 @@
                     <TextBox AutomationProperties.Name="Meddelande"
                              Text="{Binding DraftMessage, UpdateSourceTrigger=PropertyChanged}" />
                 </DockPanel>
+            </Grid>
+        </Border>
+
+        <Border Grid.Column="1"
+        Padding="8"
+        BorderBrush="LightGray"
+        BorderThickness="1"
+        Visibility="{Binding IsHistoryOpen, Converter={StaticResource ChatVisibility}}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Text="{Binding SelectedConversation.OtherName}"
+                   FontWeight="SemiBold" Margin="0,0,0,8" />
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <!-- Läs raderna från den valda, sparade konversationen. -->
+                    <ItemsControl ItemsSource="{Binding SelectedConversation.Messages}"
+                          ItemTemplate="{StaticResource ChatMessageTemplate}" />
+                </ScrollViewer>
             </Grid>
         </Border>
     </Grid>

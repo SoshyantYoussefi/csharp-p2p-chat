@@ -88,6 +88,64 @@ namespace ChatApp.ViewModel
         // En post per sparad konversation. Messages innehåller raderna i den aktiva chatten.
         public ObservableCollection<Conversation> History { get; } = new();
 
+        //Sökning i historiken:
+        private string _historySearch = "";
+        private Conversation? _selectedConversation;
+
+        public string HistorySearch
+        {
+            get => _historySearch;
+            set
+            {
+                if (_historySearch == value)
+                {
+                    return;
+                }
+
+                _historySearch = value;
+
+                // Söktexten ändrades, så WPF behöver läsa om träfflistan.
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HistorySearch)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FilteredHistory)));
+            }
+        }
+
+        public IEnumerable<Conversation> FilteredHistory
+        {
+            get
+            {
+                string query = HistorySearch.Trim();
+
+                // Where väljer ut träffarna och behåller den befintliga datumordningen.
+                return History
+                    .Where(conversation =>
+                        query.Length == 0 ||
+                        (conversation.OtherName ?? "").Contains(query, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+            }
+        }
+
+        public Conversation? SelectedConversation
+        {
+            get => _selectedConversation;
+            set
+            {
+                if (_selectedConversation == value)
+                {
+                    return;
+                }
+
+                _selectedConversation = value;
+
+                // Ett nytt val påverkar både vilka meddelanden som visas och om panelen syns.
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedConversation)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsHistoryOpen)));
+            }
+        }
+
+        // Historiken visas till höger när den aktiva chatten är stängd.
+        public bool IsHistoryOpen => SelectedConversation is not null && !IsChatOpen;
+
         private string _historyStatus = "";
 
         public string HistoryStatus
@@ -114,6 +172,8 @@ namespace ChatApp.ViewModel
                 {
                     History.Add(conversation);
                 }
+
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FilteredHistory)));
 
                 HistoryStatus = skippedFiles > 0
                     ? $"Kunde inte läsa {skippedFiles} historikfil(er)."
@@ -259,6 +319,7 @@ namespace ChatApp.ViewModel
 
             Messages.Clear(); // Varje ny anslutning börjar med en tom konversation.
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChatOpen)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsHistoryOpen)));
 
             Status = $"Ansluten till {peerName}.";
             RefreshCommands();
@@ -307,6 +368,7 @@ namespace ChatApp.ViewModel
                 _chatWriter = null;
                 _disconnect = null;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChatOpen)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsHistoryOpen)));
                 RefreshCommands();
 
                 // Låt en pågående skrivning bli klar innan anroparen stänger strömmen.
