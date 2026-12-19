@@ -48,6 +48,12 @@ namespace ChatApp.ViewModel
 
         public AsyncCommand SendMessageCommand { get; }
 
+        //Ljudbuzz
+        public AsyncCommand BuzzCommand { get; }
+
+        // Vi får svar när motparten skickar en Buzz.
+        public event EventHandler? BuzzReceived;
+
         public string DraftMessage
         {
             get => _draftMessage;
@@ -233,6 +239,8 @@ namespace ChatApp.ViewModel
                 () => _disconnect is { IsCancellationRequested: false }); // Knappen Koppla från får användas om _disconnect finns och ingen frånkoppling har begärts ännu.
 
             SendMessageCommand = new AsyncCommand(SendChatMessageAsync, CanSendMessage);
+
+            BuzzCommand = new AsyncCommand(SendBuzzAsync, CanSendToPeer);
         }      
                              //CancellationTokenSource inbyggd .NET
 
@@ -246,6 +254,7 @@ namespace ChatApp.ViewModel
             RejectCommand.RaiseCanExecuteChanged();
             DisconnectCommand.RaiseCanExecuteChanged();
             SendMessageCommand.RaiseCanExecuteChanged();
+            BuzzCommand.RaiseCanExecuteChanged();
         }
 
         private async Task RunConnectionAsync(Func<Task> action)
@@ -343,6 +352,15 @@ namespace ChatApp.ViewModel
                     {
                         Status = $"{peerName} kopplade från.";
                         return;
+                    }
+
+                    if (message?.Type == "buzz")
+                    {
+                        Status = $"{peerName} skickade en Buzz.";
+                        BuzzReceived?.Invoke(this, EventArgs.Empty);
+
+                        // Gå direkt till nästa läsning och håll anslutningen öppen.
+                        continue;
                     }
 
                     if (message?.Type != "chat" || string.IsNullOrWhiteSpace(message.Text))
@@ -571,14 +589,38 @@ namespace ChatApp.ViewModel
                 // Ett fel uppstod när vi läste eller skrev på anslutningen.
                 Status = "Anslutningen bröts.";
             }
-        } 
+        }
 
+        private bool CanSendToPeer()
+        {
+            // Både text och Buzz behöver en aktiv anslutning.
+            return _chatWriter is not null &&
+                   _disconnect is { IsCancellationRequested: false };
+        }
 
         private bool CanSendMessage()
         {
-            return _chatWriter is not null &&
-                _disconnect is { IsCancellationRequested: false } &&
-                !string.IsNullOrWhiteSpace(DraftMessage);
+            // Textknappen behöver dessutom något att skicka.
+            return CanSendToPeer() && !string.IsNullOrWhiteSpace(DraftMessage);
+        }
+
+        private async Task SendBuzzAsync()
+        {
+            StreamWriter? writer = _chatWriter;
+            if (writer is null || !CanSendToPeer())
+            {
+                return;
+            }
+
+            try
+            {
+                // Buzz behöver bara en meddelandetyp. Motparten vet redan vem vi är.
+                await SendAsync(writer, new Message("buzz", Name: null));
+            }
+            catch (IOException)
+            {
+                Status = "Buzz kunde inte skickas.";
+            }
         }
 
         private async Task SendChatMessageAsync()

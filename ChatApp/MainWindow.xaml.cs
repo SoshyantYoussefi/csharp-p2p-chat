@@ -27,6 +27,9 @@ namespace ChatApp
             var viewModel = new MainViewModel();
             DataContext = viewModel;
 
+            // Ljudet spelas upp i fönstret som tog emot signalen.
+            viewModel.BuzzReceived += (_, _) => System.Media.SystemSounds.Exclamation.Play();
+
             //När fönstret är laddat läser viewmodel historiken
             Loaded += async (_, _) => await viewModel.LoadHistoryAsync();
         }

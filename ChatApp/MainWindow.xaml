@@ -125,6 +125,11 @@
                             Command="{Binding SendMessageCommand}"
                             Margin="8,0,0,0" />
 
+                    <Button DockPanel.Dock="Right"
+                            Content="Buzz"
+                            Command="{Binding BuzzCommand}"
+                            Margin="8,0,0,0" />
+
                     <TextBox AutomationProperties.Name="Meddelande"
                              Text="{Binding DraftMessage, UpdateSourceTrigger=PropertyChanged}" />
                 </DockPanel>
