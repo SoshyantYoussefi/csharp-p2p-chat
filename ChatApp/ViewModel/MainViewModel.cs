@@ -365,14 +365,21 @@ namespace ChatApp.ViewModel
 
                     if (message?.Type != "chat" || string.IsNullOrWhiteSpace(message.Text))
                     {
-                        Status = $"Oväntat meddelande från {peerName}. Anslutningen stängs.";
-                        return;
+                        // Kurskrav: Eget definierat exception används här
+                        throw new ChatProtocolException();
                     }
 
                     // Vi fick namnet från motparten redan när inbjudan accepterades.
                     Messages.Add(new ChatScreen(peerName, message.Text));
                 }
             }
+
+            catch (ChatProtocolException)
+            {
+                // Visa ett begripligt fel. Befintliga finally återställer chattläget.
+                Status = $"Oväntat meddelande från {peerName}. Anslutningen stängs.";
+            }
+
             catch (OperationCanceledException) when (disconnect.IsCancellationRequested)
             {
                 // Vårt eget knapptryck avbröt läsningen. Säg till motparten innan vi stänger. Vid klick på Koppla från skickar vi "disconnect" så att motparten
