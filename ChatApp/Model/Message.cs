@@ -6,8 +6,6 @@ using System.Threading.Tasks;
 
 namespace ChatApp.Model
 {
-    //	Sealed = andra typer kan inte ärva från PeerMessage.
-    // C#-typ bra för att bära data. Skapar en konstruktor och egenskaperna Type och Name åt oss.
-    // Text används för chattmeddelanden. Name används när anslutningen upprättas.
+    // Name används vid inbjudan och acceptans. Text behövs bara för en chattrad.
     internal sealed record Message(string Type, string? Name, string? Text = null);
 }

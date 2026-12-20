@@ -16,7 +16,6 @@ namespace ChatApp.Model
 
         public async Task SaveAsync(Conversation conversation)
         {
-            // Skapar historikmappen första gången den behövs.
             Directory.CreateDirectory(_folder);
 
             string filePath = Path.Combine(_folder, $"{conversation.Id:N}.json");
@@ -24,14 +23,13 @@ namespace ChatApp.Model
 
             try
             {
-                // Skriv hela konversationen till en tillfällig fil först.
+                // Skriv till .tmp så att historiken aldrig läser en halvskriven JSON-fil.
                 await using (FileStream stream = File.Create(tempPath))
                 {
                     var options = new JsonSerializerOptions { WriteIndented = true };
                     await JsonSerializer.SerializeAsync(stream, conversation, options);
                 }
 
-                // Nu är filen färdig och kan få sitt slutliga namn.
                 File.Move(tempPath, filePath);
             }
             finally
@@ -46,24 +44,21 @@ namespace ChatApp.Model
             var conversations = new List<Conversation>();
             int skippedFiles = 0;
 
-            // Vid första starten kan historikmappen saknas.
             if (!Directory.Exists(_folder))
             {
                 return (conversations, skippedFiles);
             }
 
-            // Läs de färdiga JSON-filerna. Tillfälliga .tmp-filer matchar inte.
             foreach (string filePath in Directory.EnumerateFiles(_folder, "*.json"))
             {
                 try
                 {
                     await using FileStream stream = File.OpenRead(filePath);
 
-                    // DeserializeAsync gör motsatsen till SerializeAsync.
-                    // JSON-filen blir ett Conversation-objekt igen.
                     Conversation? conversation =
                         await JsonSerializer.DeserializeAsync<Conversation>(stream);
 
+                    // Även giltig JSON kan sakna listan med meddelanden.
                     if (conversation is null || conversation.Messages is null)
                     {
                         skippedFiles++;
@@ -74,7 +69,7 @@ namespace ChatApp.Model
                 }
                 catch (JsonException)
                 {
-                    // Räkna den trasiga filen och fortsätt läsa nästa.
+                    // En trasig fil ska inte hindra oss från att läsa resten av historiken.
                     skippedFiles++;
                 }
             }

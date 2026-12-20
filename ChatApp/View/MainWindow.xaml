@@ -1,18 +1,16 @@
-﻿<Window x:Class="ChatApp.MainWindow"
+﻿<Window x:Class="ChatApp.View.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:ChatApp"
         mc:Ignorable="d"
         Title="MainWindow" Height="600" Width="800">
 
     <Window.Resources>
-        <!-- Visar ytan när IsChatOpen är true och döljer den när värdet är false. -->
         <BooleanToVisibilityConverter x:Key="ChatVisibility" />
 
-        <!-- Samma utseende för ett meddelande i livechatten och i historiken. -->
         <DataTemplate x:Key="ChatMessageTemplate">
+            <!-- Här gäller bindningarna en enskild chattrad i stället för hela ViewModel. -->
             <StackPanel Margin="0,0,0,8">
                 <TextBlock Text="{Binding Sender}" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
@@ -25,8 +23,6 @@
             <ColumnDefinition Width="2*" />
             <ColumnDefinition Width="3*" />
         </Grid.ColumnDefinitions>
-
-        <!-- StackPanel lägger fälten, knappraden och statusen under varandra. -->
 
         <StackPanel Grid.Column="0" Margin="0,0,24,0">
             <TextBlock Text=" Namn"/>
@@ -44,7 +40,6 @@
             <TextBlock Text=" Andra persons port"/>
             <TextBox Text="{Binding RemotePort, UpdateSourceTrigger=PropertyChanged}"
                      Margin="0,4,0,12" />
-            <!-- WrapPanel lägger knapparna bredvid varandra och låter dem gå över på nästa rad om fönstret blir smalt. -->
             <WrapPanel>
                 <Button Content="Börja lyssna"
                     Command="{Binding StartListeningCommand}"
@@ -68,18 +63,15 @@
 
             <TextBlock Text="Historik" FontWeight="SemiBold" Margin="0,12,0,4" />
 
-
             <TextBlock Text="Sök" />
             <TextBox Margin="0,4,0,8"
                 Text="{Binding HistorySearch, UpdateSourceTrigger=PropertyChanged}" />
 
-            <!-- Klick på en rad uppdaterar SelectedConversation i ViewModelen. -->
+            <!-- TwoWay gör att ett val i listan och SelectedConversation uppdaterar varandra. -->
             <ListBox ItemsSource="{Binding FilteredHistory}"
                 SelectedItem="{Binding SelectedConversation, Mode=TwoWay}"
                 MaxHeight="180">
 
-                <!-- Varje post är en sparad konversation. -->
-            
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <StackPanel>
@@ -93,8 +85,7 @@
             <TextBlock Text="{Binding HistoryStatus}" TextWrapping="Wrap" />
         </StackPanel>
 
-
-
+        <!-- Chatten och historiken delar samma plats. IsChatOpen och IsHistoryOpen styr vilken som syns. -->
         <Border Grid.Column="1"
                 Padding="8"
                 BorderBrush="LightGray"
@@ -107,12 +98,10 @@
                 </Grid.RowDefinitions>
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <!-- ItemsControl skapar en visuell rad för varje post i Messages. -->
                     <ItemsControl ItemsSource="{Binding Messages}"
                                   ItemTemplate="{StaticResource ChatMessageTemplate}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <!-- En Panel som placerar meddelandena under varandra. -->
                                 <StackPanel />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
@@ -137,10 +126,10 @@
         </Border>
 
         <Border Grid.Column="1"
-        Padding="8"
-        BorderBrush="LightGray"
-        BorderThickness="1"
-        Visibility="{Binding IsHistoryOpen, Converter={StaticResource ChatVisibility}}">
+                Padding="8"
+                BorderBrush="LightGray"
+                BorderThickness="1"
+                Visibility="{Binding IsHistoryOpen, Converter={StaticResource ChatVisibility}}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -151,7 +140,6 @@
                    FontWeight="SemiBold" Margin="0,0,0,8" />
 
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                    <!-- Läs raderna från den valda, sparade konversationen. -->
                     <ItemsControl ItemsSource="{Binding SelectedConversation.Messages}"
                           ItemTemplate="{StaticResource ChatMessageTemplate}" />
                 </ScrollViewer>

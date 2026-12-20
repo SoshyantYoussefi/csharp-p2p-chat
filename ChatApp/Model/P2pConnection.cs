@@ -6,7 +6,6 @@ namespace ChatApp.Model
 {
     internal static class P2pConnection
     {
-         //ListenOnceAsync öppnar porten och väntar på en klient.När en klient ansluter får du en TcpClient för just den anslutningen. finally stänger lyssnaren även vid fel.Den accepterade klienten kan leva vidare på egen hand.
         public static async Task<TcpClient> ListenOnceAsync(int port)
         {
 
@@ -17,10 +16,10 @@ namespace ChatApp.Model
                 listener.Start();
                 return await listener.AcceptTcpClientAsync();
             }
+            // Lyssnaren kan stängas direkt. Den accepterade klienten har en egen anslutning.
             finally { listener.Stop(); }
         }
 
-        //ConnectAsync skapar klienten på den sida som tar initierar. Om anslutningen misslyckas städar catch upp klienten. throw skickar felet vidare till ViewModelen.
         public static async Task<TcpClient> ConnectAsync(IPAddress address, int port)
         {
 
@@ -29,11 +28,13 @@ namespace ChatApp.Model
             try
             {
                 await client.ConnectAsync(address, port);
+                // Vid lyckad anslutning tar anroparen över ansvaret för att stänga klienten.
                 return client;
             }
             catch
             {
                 client.Dispose();
+                // throw skickar vidare samma fel och bevarar stackspåret.
                 throw;
             }
 

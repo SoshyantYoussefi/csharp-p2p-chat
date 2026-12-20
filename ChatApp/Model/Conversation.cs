@@ -7,10 +7,9 @@ using System.Threading.Tasks;
 namespace ChatApp.Model
 {
     public sealed record Conversation(
-        Guid Id, //Globally Unique Identifier
+        Guid Id,
         string LocalName,
         string OtherName,
         DateTimeOffset StartedAt,
         ChatScreen[] Messages);
 }
-//JSON-filerna läses när huvudfönstret öppnas och visar nyaste konversationen först.

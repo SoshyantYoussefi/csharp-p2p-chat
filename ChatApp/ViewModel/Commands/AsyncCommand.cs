@@ -4,7 +4,7 @@ using System.Windows.Input;
 
 namespace ChatApp.ViewModel.Commands
 {
-    public sealed class AsyncCommand : ICommand //ICommand enligt kurskrav
+    public sealed class AsyncCommand : ICommand
     {
         private readonly Func<Task> _execute;
         private readonly Func<bool>? _canExecute;
@@ -20,9 +20,11 @@ namespace ChatApp.ViewModel.Commands
 
         public bool CanExecute(object? parameter)
         {
+            // Ett pågående kommando får inte startas igen, även om knappens övriga villkor är uppfyllda.
             return !_isExecuting && (_canExecute?.Invoke() ?? true);
         }
 
+        // ICommand kräver void här. Själva arbetet returnerar en Task som vi kan vänta på.
         public async void Execute(object? parameter)
         {
             if (!CanExecute(parameter))

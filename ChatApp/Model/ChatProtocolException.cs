@@ -6,9 +6,8 @@ using System.Threading.Tasks;
 
 namespace ChatApp.Model
 {
+    // JSON kan vara giltig även om meddelandet bryter mot chattprotokollet.
     internal sealed class ChatProtocolException : Exception
-
-    //fångar felet som koden kastar när ett meddelande bryter mot chattens regler.
     {
         public ChatProtocolException()
             : base("Meddelandet följer inte chattprotokollet.")
