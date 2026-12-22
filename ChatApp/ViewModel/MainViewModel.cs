@@ -1,3 +1,4 @@
+using ChatApp.Model;
 using ChatApp.ViewModel.Commands;
 using System.ComponentModel;
 
@@ -6,6 +7,7 @@ namespace ChatApp.ViewModel
     // partial gör att Connection, Chat och History tillhör samma klass och delar tillstånd.
     public sealed partial class MainViewModel : INotifyPropertyChanged
     {
+        private readonly ChatConnection _connection = new();
         private string _status = "Redo";
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -24,6 +26,19 @@ namespace ChatApp.ViewModel
 
         public MainViewModel()
         {
+            _connection.InvitationReceived += (_, name) =>
+            {
+                Status = $"{name} vill chatta med dig.";
+                RefreshCommands();
+            };
+            _connection.InvitationSent += (_, _) => Status = "Skickad invite. Väntar svar";
+            _connection.InvitationRejected += (_, _) => Status = "Andra person rejectade inbjudan.";
+            _connection.ConnectionFailed += (_, error) => Status = error;
+            _connection.Connected += OnConnected;
+            _connection.MessageReceived += (_, text) => Messages.Add(new ChatScreen(_peerName, text));
+            _connection.BuzzReceived += OnBuzzReceived;
+            _connection.Disconnected += OnDisconnected;
+
             // Första lambdan kör kommandot. Den andra avgör om knappen är aktiv.
             StartListeningCommand = new AsyncCommand(
                 () => RunConnectionAsync(StartListeningAsync), () => !_isBusy);
@@ -33,19 +48,17 @@ namespace ChatApp.ViewModel
 
             AcceptCommand = new AsyncCommand(
                 () => AnswerInvitationAsync(true),
-                () => _invitationDecision?.Task.IsCompleted == false);
+                () => _connection.HasPendingInvitation);
 
             RejectCommand = new AsyncCommand(
                 () => AnswerInvitationAsync(false),
-                () => _invitationDecision?.Task.IsCompleted == false);
+                () => _connection.HasPendingInvitation);
 
-            DisconnectCommand = new AsyncCommand(
-                DisconnectAsync,
-                () => _disconnect is { IsCancellationRequested: false });
+            DisconnectCommand = new AsyncCommand(DisconnectAsync, () => _connection.CanSend);
 
             SendMessageCommand = new AsyncCommand(SendChatMessageAsync, CanSendMessage);
 
-            BuzzCommand = new AsyncCommand(SendBuzzAsync, CanSendToPeer);
+            BuzzCommand = new AsyncCommand(SendBuzzAsync, () => _connection.CanSend);
         }
 
         private void RefreshCommands()

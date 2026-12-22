@@ -1,10 +1,6 @@
-using ChatApp.Model;
 using ChatApp.ViewModel.Commands;
 using System;
-using System.IO;
 using System.Net;
-using System.Net.Sockets;
-using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace ChatApp.ViewModel
@@ -23,8 +19,6 @@ namespace ChatApp.ViewModel
 
         private bool _isBusy;
 
-        private TaskCompletionSource<bool>? _invitationDecision;
-
         private static bool TryParsePort(string text, out int port)
         {
             // Ett portnummer har 16 bitar. Högsta värdet är 2^16 - 1 = 65535.
@@ -40,9 +34,16 @@ namespace ChatApp.ViewModel
             try
             {
                 await action();
+
+                // En nekad inbjudan ska inte spara den förra chatten igen.
+                if (_startedAt is DateTimeOffset startedAt)
+                {
+                    await SaveConversationAsync(_localChatName, _peerName, startedAt);
+                }
             }
             finally
             {
+                _startedAt = null;
                 _isBusy = false;
                 RefreshCommands();
             }
@@ -50,8 +51,12 @@ namespace ChatApp.ViewModel
 
         private Task AnswerInvitationAsync(bool accepted)
         {
-            // TrySetResult ger den väntande metoden vårt svar. Bara första svaret räknas.
-            _invitationDecision?.TrySetResult(accepted);
+            _connection.AnswerInvitation(accepted);
+            if (!accepted)
+            {
+                Status = "Du nekade inbjudan.";
+            }
+
             RefreshCommands();
             return Task.CompletedTask;
         }
@@ -73,81 +78,9 @@ namespace ChatApp.ViewModel
                 return;
             }
 
-            try
-            {
-                Status = $"Väntar på TCP-connection på port {port}…";
-                using TcpClient peer = await P2pConnection.ListenOnceAsync(port);
-
-                // leaveOpen gör att läsaren och skrivaren kan dela strömmen tills klienten stängs.
-                NetworkStream stream = peer.GetStream();
-                using var reader = new StreamReader(stream, leaveOpen: true);
-                // AutoFlush gör att ett svar inte blir kvar i skrivarens buffert.
-                using var writer = new StreamWriter(stream, leaveOpen: true) { AutoFlush = true };
-
-                string? line = await reader.ReadLineAsync();
-
-                if (line is null)
-                {
-                    Status = "Motparten kopplade bort innan invite kom.";
-                    return;
-                }
-
-                Message? invitation = JsonSerializer.Deserialize<Message>(line);
-
-                if (invitation?.Type != "invite" || string.IsNullOrWhiteSpace(invitation.Name))
-                {
-                    Status = "Ogiltigt.";
-                    return;
-                }
-
-                // Knapptrycket ger oss svaret utan att vi behöver blockera fönstret.
-                // Fortsättningen körs separat från anropet till TrySetResult.
-                var decision = new TaskCompletionSource<bool>(
-                    TaskCreationOptions.RunContinuationsAsynchronously);
-
-                _invitationDecision = decision;
-                Status = $"{invitation.Name} vill chatta med dig.";
-                RefreshCommands();
-
-                bool accepted;
-                try
-                {
-                    accepted = await decision.Task;
-                }
-                finally
-                {
-                    _invitationDecision = null;
-                    RefreshCommands();
-                }
-
-                if (!accepted)
-                {
-                    await SendAsync(writer, new Message("reject", null));
-                    Status = "Du nekade inbjudan.";
-                    return;
-                }
-
-                await SendAsync(writer, new Message("accept", ownName));
-                await MonitorConnectionAsync(reader, writer, invitation.Name, ownName);
-
-            }
-            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
-            {
-                Status = $"Port {port} används redan";
-            }
-            catch (SocketException)
-            {
-                Status = $"Gick inte att lyssna på port {port}.";
-            }
-            catch (JsonException)
-            {
-                Status = "Inbjudan gick inte att läsa som JSON.";
-            }
-            catch (IOException)
-            {
-                Status = "Anslutningen bröts när inbjudan skulle läsas.";
-            }
-
+            Status = $"Väntar på TCP-connection på port {port}…";
+            _localChatName = ownName;
+            await _connection.ListenAsync(port, ownName);
         }
 
         private async Task InviteAsync()
@@ -173,55 +106,9 @@ namespace ChatApp.ViewModel
                 return;
             }
 
-            try
-            {
-                Status = $"Ansluter till {address} på port {port}…";
-                using TcpClient peer = await P2pConnection.ConnectAsync(address, port);
-
-                NetworkStream stream = peer.GetStream();
-                using var reader = new StreamReader(stream, leaveOpen: true);
-                using var writer = new StreamWriter(stream, leaveOpen: true) { AutoFlush = true };
-
-                await SendAsync(writer, new Message("invite", name));
-                Status = "Skickad invite. Väntar svar";
-
-                string? line = await reader.ReadLineAsync();
-
-                if (line is null)
-                {
-                    Status = "Andra personen kopplade från innan svar kom.";
-                    return;
-                }
-
-                Message? reply = JsonSerializer.Deserialize<Message>(line);
-
-                if (reply?.Type == "reject")
-                {
-                    Status = "Andra person rejectade inbjudan.";
-                    return;
-                }
-
-                if (reply?.Type != "accept" || string.IsNullOrWhiteSpace(reply.Name))
-                {
-                    Status = "Motparten skickade ett ogiltigt svar.";
-                    return;
-                }
-
-                // Efter ett ja använder båda sidor samma chattkod i MainViewModel.Chat.cs.
-                await MonitorConnectionAsync(reader, writer, reply.Name, name);
-            }
-            catch (SocketException)
-            {
-                Status = $"Det gick inte att ansluta till {address} på port {port}.";
-            }
-            catch (JsonException)
-            {
-                Status = "Meddelandet gick inte att läsa som JSON.";
-            }
-            catch (IOException)
-            {
-                Status = "Anslutningen bröts.";
-            }
+            Status = $"Ansluter till {address} på port {port}…";
+            _localChatName = name;
+            await _connection.InviteAsync(address, port, name);
         }
     }
 }
